@@ -23,6 +23,15 @@
 curl -fsSL https://raw.githubusercontent.com/clusine/macdrift/main/install.sh | zsh
 ```
 
+설치 마지막에 다음 질문이 나오면 `y`를 입력하여 원클릭 앱을 빌드하고
+설치할 수 있습니다.
+
+```text
+Create and install the local one-click app? This requires Apple Command Line Tools. [y/N] y
+```
+
+앱은 현재 Mac에서 직접 빌드되어 `~/Applications/MacDrift.app`에 설치됩니다.
+
 ### 설치 방법 2: 소스에서 직접 빌드
 
 이 방법은 Apple Command Line Tools가 필요합니다.
@@ -174,9 +183,9 @@ Restart now? [y/N]
 
 `y`를 입력하면 Mac을 재시동하여 수동으로 적용한 MAC 주소를 초기화합니다. 그 외의 입력은 재시동을 취소합니다.
 
-## 팁과 활용
+## 💡 팁과 활용
 
-### 원클릭 실행 앱 만들기
+### 🖥️ 원클릭 실행 앱 만들기
 
 설치 프로그램은 원클릭 앱을 로컬에서 빌드하여 설치할지 묻습니다.
 
@@ -185,7 +194,7 @@ Optional one-click app:
   MacDrift.app is built locally from source on this Mac.
   No prebuilt app is downloaded, and Developer ID signing or notarization is not used.
   Apple Command Line Tools are required to build it.
-Create and install the local one-click app? This requires Apple Command Line Tools. [y/N]
+Create and install the local one-click app? This requires Apple Command Line Tools. [y/N] y
 ```
 
 `y`를 입력하면 현재 Mac에서 앱을 빌드하여 `~/Applications/MacDrift.app`에 설치합니다. 미리 빌드된 앱을 내려받지는 않습니다.

@@ -23,6 +23,15 @@ Installing the command-line tool does not require Xcode or Apple Command Line To
 curl -fsSL https://raw.githubusercontent.com/clusine/macdrift/main/install.sh | zsh
 ```
 
+At the end of the installation, enter `y` when prompted to build and install
+the one-click app:
+
+```text
+Create and install the local one-click app? This requires Apple Command Line Tools. [y/N] y
+```
+
+The app is built locally and installed at `~/Applications/MacDrift.app`.
+
 ### Method 2: Build from source
 
 This method requires Apple Command Line Tools.
@@ -174,9 +183,9 @@ Restart now? [y/N]
 
 Enter `y` to restart the Mac and clear the manually applied MAC address. Any other answer cancels the restart.
 
-## Tips & Tricks
+## 💡 Tips & Tricks
 
-### Create a one-click app
+### 🖥️ Create a one-click app
 
 The installer asks whether to build and install the one-click app locally:
 
@@ -185,7 +194,7 @@ Optional one-click app:
   MacDrift.app is built locally from source on this Mac.
   No prebuilt app is downloaded, and Developer ID signing or notarization is not used.
   Apple Command Line Tools are required to build it.
-Create and install the local one-click app? This requires Apple Command Line Tools. [y/N]
+Create and install the local one-click app? This requires Apple Command Line Tools. [y/N] y
 ```
 
 Enter `y` to build it on your Mac and install it at `~/Applications/MacDrift.app`. The installer never downloads a prebuilt app.
