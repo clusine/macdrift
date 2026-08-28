@@ -1,0 +1,263 @@
+#!/bin/zsh
+set -euo pipefail
+
+PROGRAM_NAME="macdrift"
+VERSION="0.1.0"
+SCRIPT_DIR="${0:A:h}"
+
+if [[ -x "$SCRIPT_DIR/wifi-disconnect" ]]; then
+  HELPER="$SCRIPT_DIR/wifi-disconnect"
+  INSTALLED_MODE=1
+else
+  HELPER="$SCRIPT_DIR/.build/wifi-disconnect"
+  HELPER_SOURCE="$SCRIPT_DIR/src/wifi-disconnect.m"
+  HELPER_BUILD_SCRIPT="$SCRIPT_DIR/build-helper.sh"
+  INSTALLED_MODE=0
+fi
+
+die() {
+  print -u2 -- "Error: $*"
+  exit 1
+}
+
+find_wifi_interface() {
+  local interface="${1:-en0}"
+
+  [[ "$interface" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || \
+    die "Invalid interface name: $interface"
+  /sbin/ifconfig "$interface" >/dev/null 2>&1 || \
+    die "Interface not found: $interface"
+  print -- "$interface"
+}
+
+ensure_helper() {
+  if (( INSTALLED_MODE )); then
+    return
+  fi
+
+  [[ -f "$HELPER_SOURCE" ]] || die "CoreWLAN helper source not found: $HELPER_SOURCE"
+  [[ -x "$HELPER_BUILD_SCRIPT" ]] || die "Helper build script is not executable: $HELPER_BUILD_SCRIPT"
+
+  if [[ ! -x "$HELPER" || "$HELPER_SOURCE" -nt "$HELPER" || "$HELPER_BUILD_SCRIPT" -nt "$HELPER" ]]; then
+    "$HELPER_BUILD_SCRIPT"
+  fi
+
+  [[ -x "$HELPER" ]] || die "Failed to build the CoreWLAN helper."
+}
+
+require_root() {
+  if (( EUID != 0 )); then
+    exec /usr/bin/sudo -- "$0" "$@"
+  fi
+}
+
+current_mac() {
+  /sbin/ifconfig "$1" | /usr/bin/awk '/ether/{print $2; exit}'
+}
+
+validate_mac() {
+  local mac="$1"
+  local first_octet
+  local first_value
+
+  [[ "$mac" =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]] || \
+    die "Invalid MAC address: $mac"
+
+  first_octet="${mac%%:*}"
+  first_value=$(( 16#$first_octet ))
+  (( (first_value & 1) == 0 )) || die "MAC address must be unicast."
+}
+
+print_usage() {
+  cat <<EOF
+Usage: $PROGRAM_NAME [OPTION] [DEVICE]
+
+Options:
+  -r, --random       Apply a random MAC address.
+  -m, --mac MAC      Apply a specific MAC address.
+  -l, --local        Use a locally administered address with --random.
+  -s, --show         Show the current MAC address.
+  -c, --check        Check requirements without changing the network.
+      --restore      Restart to restore Private Wi-Fi Address behavior.
+  -v, --version      Show the version.
+  -h, --help         Show this help message.
+
+DEVICE defaults to en0 when omitted.
+EOF
+}
+
+set_action() {
+  [[ -z "$action" ]] || die "Only one action can be used at a time."
+  action="$1"
+}
+
+original_args=("$@")
+action=""
+device="en0"
+device_provided=0
+custom_mac=""
+local_random=0
+restart_confirmed=0
+
+while (( $# > 0 )); do
+  case "$1" in
+    -r|--random)
+      set_action random
+      shift
+      ;;
+    -m|--mac)
+      (( $# >= 2 )) || die "Missing MAC address after $1."
+      set_action custom
+      custom_mac="$2"
+      shift 2
+      ;;
+    --mac=*)
+      set_action custom
+      custom_mac="${1#--mac=}"
+      shift
+      ;;
+    --confirmed)
+      restart_confirmed=1
+      shift
+      ;;
+    -l|--local)
+      local_random=1
+      shift
+      ;;
+    -s|--show)
+      set_action show
+      shift
+      ;;
+    -c|--check)
+      set_action check
+      shift
+      ;;
+    --restore)
+      set_action restore
+      shift
+      ;;
+    -v|--version)
+      set_action version
+      shift
+      ;;
+    -h|--help)
+      set_action help
+      shift
+      ;;
+    -*)
+      die "Unknown option: $1"
+      ;;
+    *)
+      (( device_provided == 0 )) || die "Only one device can be specified."
+      device="$1"
+      device_provided=1
+      shift
+      ;;
+  esac
+done
+
+action="${action:-help}"
+
+if (( local_random )) && [[ "$action" != "random" ]]; then
+  die "The --local option can only be used with --random."
+fi
+
+if (( device_provided )) && [[ "$action" == "restore" || "$action" == "version" || "$action" == "help" ]]; then
+  die "A device cannot be used with this option."
+fi
+
+case "$action" in
+  check)
+    interface="$(find_wifi_interface "$device")"
+    ensure_helper
+
+    print -- "Interface: $interface"
+    "$HELPER" --check "$interface"
+    print -- "Ready: no network settings were changed."
+    ;;
+
+  random|custom)
+    if [[ "$action" == "custom" ]]; then
+      validate_mac "$custom_mac"
+      new_mac="$(print -rn -- "$custom_mac" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    fi
+
+    ensure_helper
+    require_root "${original_args[@]}"
+
+    interface="$(find_wifi_interface "$device")"
+    before_mac="$(current_mac "$interface")"
+
+    print -- "Disconnecting from the current Wi-Fi AP..."
+    "$HELPER" disconnect "$interface"
+
+    # On Tahoe, Wi-Fi must remain powered on while only the AP is disconnected.
+    /usr/sbin/networksetup -getairportnetwork "$interface" >/dev/null 2>&1 || true
+
+    if [[ "$action" == "random" ]]; then
+      random_hex="$(/usr/bin/openssl rand -hex 6)"
+      first_value=$(( 16#${random_hex[1,2]} ))
+
+      if (( local_random )); then
+        first_value=$(( (first_value & 0xfc) | 0x02 ))
+      else
+        first_value=$(( first_value & 0xfe ))
+      fi
+
+      random_tail="$(print -rn -- "${random_hex[3,-1]}" | /usr/bin/sed 's/../&:/g;s/:$//')"
+      new_mac="$(printf '%02x:%s' "$first_value" "$random_tail")"
+    fi
+    /sbin/ifconfig "$interface" ether "$new_mac"
+    applied_mac="$(current_mac "$interface")"
+
+    printf '\nInterface: %s\n\nMAC address changed\nBefore:  %s\nAfter:   %s\n\n' \
+      "$interface" "$before_mac" "$applied_mac"
+
+    [[ "$new_mac" == "$applied_mac" ]] || \
+      die "Failed to apply the MAC address. Make sure the AP is fully disconnected."
+
+    print -- "✅ Done"
+    print
+    print -- "📶 Reconnect to Wi-Fi from the macOS Wi-Fi menu."
+    ;;
+
+  show)
+    interface="$(find_wifi_interface "$device")"
+    printf 'Interface: %s\nCurrent:   %s\n' \
+      "$interface" "$(current_mac "$interface")"
+    ;;
+
+  restore)
+    if (( EUID != 0 )); then
+      print -- "The Mac must restart to restore Private Wi-Fi Address behavior."
+      read "answer?Restart now? [y/N] "
+      case "$answer" in
+        y|Y|yes|YES)
+          exec /usr/bin/sudo -- "$0" restore --confirmed
+          ;;
+        *)
+          print -- "Cancelled."
+          exit 0
+          ;;
+      esac
+    fi
+
+    (( restart_confirmed )) || \
+      die "Restart was not confirmed. Run '$PROGRAM_NAME --restore' as a regular user."
+
+    /sbin/shutdown -r now
+    ;;
+
+  version)
+    print -- "MacDrift $VERSION"
+    ;;
+
+  help)
+    print_usage
+    ;;
+
+  *)
+    print_usage >&2
+    exit 2
+    ;;
+esac
