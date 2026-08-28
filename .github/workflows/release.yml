@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Build universal macOS package
+        run: |
+          set -euo pipefail
+          archive_name="macdrift-${GITHUB_REF_NAME}-macos-universal.tar.gz"
+          mkdir -p dist/package
+          MACDRIFT_ARCHS="arm64 x86_64" \
+            ./build-helper.sh dist/package/wifi-disconnect
+          install -m 755 ./macdrift dist/package/macdrift
+          install -m 755 ./build-app.sh dist/package/build-app.sh
+          install -m 755 ./build-helper.sh dist/package/build-helper.sh
+          install -m 644 ./Makefile dist/package/Makefile
+          mkdir -p dist/package/assets dist/package/src
+          install -m 644 ./assets/macdrift-icon.png \
+            dist/package/assets/macdrift-icon.png
+          install -m 644 ./src/wifi-disconnect.m \
+            dist/package/src/wifi-disconnect.m
+          file dist/package/wifi-disconnect
+          codesign --verify --strict dist/package/wifi-disconnect
+          tar -czf "dist/$archive_name" -C dist/package .
+          cd dist
+          shasum -a 256 "$archive_name" > "$archive_name.sha256"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive_name="macdrift-${GITHUB_REF_NAME}-macos-universal.tar.gz"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/$archive_name" \
+            "dist/$archive_name.sha256" \
+            --draft \
+            --verify-tag \
+            --generate-notes \
+            --title "MacDrift $GITHUB_REF_NAME"
