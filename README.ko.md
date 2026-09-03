@@ -1,5 +1,7 @@
 # MacDrift: macOS Tahoe용 Wi-Fi MAC 주소 변경 도구
 
+MacDrift는 macOS Tahoe용 무료 오픈 소스 Wi-Fi MAC 주소 변경 도구입니다. 터미널이나 로컬에서 빌드한 앱을 통해 MAC 주소를 무작위로 변경하거나 원하는 주소로 설정할 수 있습니다.
+
 [English](README.md)
 
 <p align="center">
